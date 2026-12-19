@@ -68,7 +68,28 @@ function calendar(){
 function chooseDay(d){if(!/^\d{4}-\d{2}-\d{2}$/.test(d))return;day=d;render()}
 function setDayPlan(id){if(id)db.schedule[day]=id;else delete db.schedule[day];save();render()}
 function planTwoWeeks(){const a=db.programs[0],b=db.programs[1];if(!a||!b)return alert("Сначала добавь две программы");if(!confirm("Пример: назначить Фул 1 по понедельникам, Фул 2 по четвергам на показанные 2 недели? Твои существующие планы в эти дни будут заменены."))return;const start=addDays(localDate(new Date()),shift*14);for(let i=0;i<14;i++){const d=addDays(start,i),dow=new Date(d+"T12:00:00").getDay();if(dow===1)db.schedule[d]=a.id;if(dow===4)db.schedule[d]=b.id}save();render()}
-function newSession(){const p=program(db.schedule[day])||db.programs[0];if(!p)return alert("Добавь план");const draft=db.sessions.find(s=>s.date===day&&s.programId===p.id&&!s.finished);if(draft){openSession(draft.id);return}if(!isCardio(p)&&!p.exercises.length)return alert("Сначала добавь упражнения в план");const s={id:uid(),date:day,programId:p.id,programName:p.name,trainingType:isCardio(p)?'cardio':'strength',finished:false,comment:"",rpe:"",duration:"",heartRate:"",heartMax:"",activeCalories:"",totalCalories:"",exercises:isCardio(p)?[]:p.exercises.map(e=>({id:e.id,num:e.num,name:e.name,hint:e.hint||"",comment:"",rpe:"",planSets:(e.planSets||[]).map(set=>({...set})),sets:(e.planSets?.length?e.planSets:e.sets).map(x=>({weight:x.weight,reps:x.reps,done:false}))}))};db.sessions.push(s);save();sessionId=s.id;page="workout";render()}
+function startingSets(session, exercise, template){
+ const plan=exercise.planSets?.some(set=>set.weight||set.reps)?exercise.planSets:template.planSets;
+ const history=previous(session,exercise.id)?.sets?.filter(set=>set.reps);
+ const source=plan?.some(set=>set.weight||set.reps)?plan:history?.length?history:template.sets;
+ return source.map(({weight,reps})=>({weight,reps,done:false}));
+}
+function refreshUnstartedExercises(session, program){
+ let changed=false;
+ for(const exercise of session.exercises){
+  const template=program.exercises.find(item=>item.id===exercise.id);
+  if(!template||exercise.planSets?.some(set=>set.weight||set.reps))continue;
+  const defaults=template.planSets?.length?template.planSets:template.sets;
+  if(exercise.sets.length!==defaults.length||exercise.sets.some((set,i)=>set.done||set.weight!==defaults[i].weight||set.reps!==defaults[i].reps))continue;
+  const sets=startingSets(session,exercise,template);
+  if(sameValue(sets,exercise.sets))continue;
+  exercise.sets=sets;
+  exercise.planSets=(template.planSets||[]).map(set=>({...set}));
+  changed=true;
+ }
+ if(changed)save();
+}
+function newSession(){const p=program(db.schedule[day])||db.programs[0];if(!p)return alert("Добавь план");const draft=db.sessions.find(s=>s.date===day&&s.programId===p.id&&!s.finished);if(draft){if(!isCardio(p))refreshUnstartedExercises(draft,p);openSession(draft.id);return}if(!isCardio(p)&&!p.exercises.length)return alert("Сначала добавь упражнения в план");const s={id:uid(),date:day,programId:p.id,programName:p.name,trainingType:isCardio(p)?'cardio':'strength',finished:false,comment:"",rpe:"",duration:"",heartRate:"",heartMax:"",activeCalories:"",totalCalories:"",exercises:isCardio(p)?[]:p.exercises.map(e=>({id:e.id,num:e.num,name:e.name,hint:e.hint||"",comment:"",rpe:"",planSets:(e.planSets||[]).map(set=>({...set})),sets:startingSets({date:day,programId:p.id},e,e)}))};db.sessions.push(s);save();sessionId=s.id;page="workout";render()}
 function openSession(id){sessionId=id;page="workout";render()}
 function exerciseRecords(current,exercise){
  const normalize=name=>String(name||'').trim().toLocaleLowerCase('ru-RU').replace(/ё/g,'е').replace(/\s+/g,' '),name=normalize(exercise.name);let bestWeight=null,bestReps=null;
